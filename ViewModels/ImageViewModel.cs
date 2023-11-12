@@ -3,6 +3,7 @@ using System;
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Windows.Media;
 
 namespace ImageCompressor.ViewModels
@@ -61,7 +62,9 @@ namespace ImageCompressor.ViewModels
             {
                 GDIImage?.Dispose();
 
-                GDIImage = new Bitmap(filePath);
+                using FileStream fstream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+                GDIImage = new Bitmap(fstream);
 
                 ImageSource = GDIImage.ConvertToImageSource();
 
