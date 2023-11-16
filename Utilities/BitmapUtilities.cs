@@ -6,36 +6,82 @@ namespace ImageCompressor.Utilities
 {
     internal static class BitmapUtilities
     {
-        public static unsafe void CopyPixelsTo(this IntPtr src, int srcHeight, int srcStride, IntPtr dest, int destHeight, int destStride)
+        public static unsafe bool ContainsDifferentPixels(this IntPtr src, int srcHeight, int srcStride, IntPtr dest, int destHeight, int destStride)
         {
-            int srcPixelLength = srcStride * srcHeight;
-            int destPixelLength = destStride * destHeight;
-            int srcNextModifier = 1;
-            int destNextModifier = 1;
-
-            if (srcPixelLength < 0)
-            {
-                srcPixelLength = -srcPixelLength;
-                srcNextModifier = -srcNextModifier;
-            }
-
-            if (destPixelLength < 0)
-            {
-                destPixelLength = -destPixelLength;
-                destNextModifier = -destNextModifier;
-            }
-
-            int remainingPixels = srcPixelLength > destPixelLength ? destPixelLength : srcPixelLength;
-            int srcOffset = 0;
-            int destOffset = 0;
             byte* srcPixels = (byte*)src;
             byte* destPixels = (byte*)dest;
+            int height = srcHeight > destHeight ? srcHeight : destHeight;
+            int stride = srcStride > destStride ? srcStride : destStride;
 
-            while (remainingPixels-- > 0)
+            for (int row = 0; row < height; row++)
             {
-                destPixels[destOffset] = srcPixels[srcOffset];
-                srcOffset += srcNextModifier;
-                destOffset += destNextModifier;
+                byte* srcCurrentRow = srcPixels + (row * srcStride);
+                byte* destCurrentRow = destPixels + (row * destStride);
+
+                for (int column = 0; column < stride; column++)
+                {
+                    if (srcCurrentRow[column] != destCurrentRow[column])
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        public static bool ContainsDifferentPixels(this Bitmap src, Bitmap dest)
+        {
+            if (src == dest)
+            {
+                return false;
+            }
+
+            if (src == null || dest == null)
+            {
+                return true;
+            }
+
+            BitmapData srcData = null;
+            BitmapData destData = null;
+
+            try
+            {
+                srcData = src.LockBits(new Rectangle(0, 0, src.Width, src.Height), ImageLockMode.ReadOnly, src.PixelFormat);
+                destData = dest.LockBits(new Rectangle(0, 0, dest.Width, dest.Height), ImageLockMode.ReadOnly, dest.PixelFormat);
+
+                return ContainsDifferentPixels(srcData.Scan0, srcData.Height, srcData.Stride, destData.Scan0, destData.Height, destData.Stride);
+            }
+            finally
+            {
+                if (src != null && srcData != null)
+                {
+                    src.UnlockBits(srcData);
+                }
+
+                if (dest != null && destData != null)
+                {
+                    dest.UnlockBits(destData);
+                }
+            }
+        }
+
+        public static unsafe void CopyPixelsTo(this IntPtr src, int srcHeight, int srcStride, IntPtr dest, int destHeight, int destStride)
+        {
+            byte* srcPixels = (byte*)src;
+            byte* destPixels = (byte*)dest;
+            int height = srcHeight > destHeight ? srcHeight : destHeight;
+            int stride = srcStride > destStride ? srcStride : destStride;
+
+            for (int row = 0; row < height; row++)
+            {
+                byte* srcCurrentRow = srcPixels + (row * srcStride);
+                byte* destCurrentRow = destPixels + (row * destStride);
+
+                for (int column = 0; column < stride; column++)
+                {
+                    destCurrentRow[column] = srcCurrentRow[column];
+                }
             }
         }
 
@@ -79,41 +125,23 @@ namespace ImageCompressor.Utilities
 
         public static unsafe void CopyDifferentPixelsTo(this IntPtr src, int srcHeight, int srcStride, IntPtr dest, int destHeight, int destStride)
         {
-            int srcPixelLength = srcStride * srcHeight;
-            int destPixelLength = destStride * destHeight;
-            int srcNextModifier = 1;
-            int destNextModifier = 1;
-
-            if (srcPixelLength < 0)
-            {
-                srcPixelLength = -srcPixelLength;
-                srcNextModifier = -srcNextModifier;
-            }
-
-            if (destPixelLength < 0)
-            {
-                destPixelLength = -destPixelLength;
-                destNextModifier = -destNextModifier;
-            }
-
-            int remainingPixels = srcPixelLength > destPixelLength ? destPixelLength : srcPixelLength;
-            int srcOffset = 0;
-            int destOffset = 0;
             byte* srcPixels = (byte*)src;
             byte* destPixels = (byte*)dest;
+            int height = srcHeight > destHeight ? srcHeight : destHeight;
+            int stride = srcStride > destStride ? srcStride : destStride;
 
-            while (remainingPixels-- > 0)
+            for (int row = 0; row < height; row++)
             {
-                byte destPixel = destPixels[destOffset];
-                byte srcPixel = srcPixels[srcOffset];
+                byte* srcCurrentRow = srcPixels + (row * srcStride);
+                byte* destCurrentRow = destPixels + (row * destStride);
 
-                if (destPixel != srcPixel)
+                for (int column = 0; column < stride; column++)
                 {
-                    destPixels[destOffset] = srcPixel;
+                    if (destCurrentRow[column] != srcCurrentRow[column])
+                    {
+                        destCurrentRow[column] = srcCurrentRow[column];
+                    }
                 }
-
-                srcOffset += srcNextModifier;
-                destOffset += destNextModifier;
             }
         }
 
