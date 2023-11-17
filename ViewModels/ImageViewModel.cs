@@ -90,11 +90,11 @@ namespace ImageCompressor.ViewModels
                 ImageCodecInfo imageCodecInfo = Array.Find(ImageCodecInfo.GetImageEncoders(), imageCodecInfo => imageCodecInfo.FormatID == ImageFormat.Jpeg.Guid) ?? throw new InvalidOperationException($"Unable to find jpeg image codec");
                 EncoderParameters encoderParameters = new()
                 {
-                    Param = new EncoderParameter[]
-                    {
+                    Param =
+                    [
                         new(Encoder.Quality, Quality),
                         new(Encoder.Compression, (long)EncoderValue.CompressionLZW),
-                    }
+                    ]
                 };
 
                 GDIImage.Save(filePath, imageCodecInfo, encoderParameters);
