@@ -20,6 +20,12 @@ Image Compressor compresses images locally using GDI+. Images are never uploaded
 
 ![product-screenshot]
 
+<p align="center">
+  <a href="https://github.com/iwan0129/ImageCompressor/actions/workflows/ci.yml">
+    <img src="https://github.com/iwan0129/ImageCompressor/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI">
+  </a>
+</p>
+
 ---
 
 ## Contents
