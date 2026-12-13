@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Components.WebView.WindowsForms;
+﻿using ImageCompressor.Services;
+using Microsoft.AspNetCore.Components.WebView.WindowsForms;
 using Microsoft.Extensions.DependencyInjection;
 using System.Threading;
 using System.Windows;
@@ -36,6 +37,7 @@ public partial class App : System.Windows.Application
 
         ServiceCollection services = new();
         services.AddWindowsFormsBlazorWebView();
+        services.AddSingleton<DroppedImageService>();
         serviceProvider = services.BuildServiceProvider();
 
         MainWindow = new MainWindow();

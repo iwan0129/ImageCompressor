@@ -1,5 +1,8 @@
 @page "/"
+@implements IDisposable
 @inject IJSRuntime JS
+@inject DroppedImageService DroppedImages
+@using ImageCompressor.Services
 @using System.Drawing
 @using System.Drawing.Imaging
 
@@ -34,7 +37,7 @@
             <div class="options-heading">
                 <div>
                     <h3>Source image</h3>
-                    <p>@(hasImage ? "The image currently loaded for compression." : "Select an image to start compressing.")</p>
+                    <p>@(hasImage ? "The image currently loaded for compression." : "Select an image or drag one here to start compressing.")</p>
                 </div>
                 <button class="text-button" @onclick="SelectImage">Select image</button>
             </div>
@@ -68,7 +71,7 @@
             <div class="preview-area">
                 @if (previewDataUri is null)
                 {
-                    <p class="preview-placeholder">Select an image to see its preview here.</p>
+                    <p class="preview-placeholder">Select or drop an image to see its preview here.</p>
                 }
                 else
                 {
@@ -130,6 +133,22 @@
         ? 0
         : (1 - compressedSize / (double)originalSize) * 100;
 
+    protected override void OnInitialized()
+    {
+        DroppedImages.ImageDropped += HandleDroppedImage;
+    }
+
+    public void Dispose()
+    {
+        DroppedImages.ImageDropped -= HandleDroppedImage;
+    }
+
+    private void HandleDroppedImage(string filePath)
+    {
+        // The drop event is raised on the WebView UI thread; queue it to run outside the WebView callback.
+        System.Windows.Application.Current.Dispatcher.BeginInvoke(() => LoadImageFromPath(filePath, wasSelected: false));
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender)
@@ -158,8 +177,11 @@
             return;
         }
 
-        string filePath = openFileDialog.FileName;
+        LoadImageFromPath(openFileDialog.FileName, wasSelected: true);
+    }
 
+    private void LoadImageFromPath(string filePath, bool wasSelected)
+    {
         try
         {
             using (FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -178,7 +200,9 @@
         }
         catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or ArgumentException or OutOfMemoryException)
         {
-            SetStatus("The selected file is not an image. Please select a file that is an image.", isError: true);
+            SetStatus(wasSelected
+                ? "The selected file is not an image. Please select a file that is an image."
+                : "The dropped file is not a supported image. Please drop a JPG, PNG, BMP, GIF, or TIFF image.", isError: true);
         }
     }
 

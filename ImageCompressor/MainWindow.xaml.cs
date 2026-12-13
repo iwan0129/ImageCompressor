@@ -1,7 +1,11 @@
 ﻿using ImageCompressor.Components;
+using ImageCompressor.Services;
 using Microsoft.AspNetCore.Components.WebView.WindowsForms;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Web.WebView2.Core;
 using System.Drawing;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Resources;
 using System.Windows.Forms;
@@ -53,6 +57,69 @@ public partial class MainWindow : Window
         };
         blazorWebView.RootComponents.Add(new RootComponent("#app", typeof(Home), null));
         webViewHost.Child = blazorWebView;
+
+        _ = HookDroppedImageMessagesAsync(((App)System.Windows.Application.Current).Services.GetRequiredService<DroppedImageService>());
+    }
+
+    private async Task HookDroppedImageMessagesAsync(DroppedImageService droppedImageService)
+    {
+        CoreWebView2? coreWebView = null;
+
+        for (int attempt = 0; coreWebView is null && attempt < 300; attempt++)
+        {
+            coreWebView = blazorWebView.WebView?.CoreWebView2;
+            if (coreWebView is null)
+            {
+                await Task.Delay(100);
+            }
+        }
+
+        if (coreWebView is not null)
+        {
+            coreWebView.WebMessageReceived += (_, args) => HandleDroppedImageMessage(args, droppedImageService);
+        }
+    }
+
+    private static void HandleDroppedImageMessage(CoreWebView2WebMessageReceivedEventArgs args, DroppedImageService droppedImageService)
+    {
+        if (string.Equals(args.TryGetWebMessageAsString(), "imageDropped", StringComparison.Ordinal))
+        {
+            foreach (object additionalObject in args.AdditionalObjects)
+            {
+                if (additionalObject is CoreWebView2File file && !string.IsNullOrEmpty(file.Path))
+                {
+                    droppedImageService.Publish(file.Path);
+                    return;
+                }
+            }
+
+            return;
+        }
+
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(args.WebMessageAsJson);
+            if (json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("type", out JsonElement type)
+                && type.ValueKind == JsonValueKind.String
+                && string.Equals(type.GetString(), "imageDroppedBytes", StringComparison.Ordinal)
+                && json.RootElement.TryGetProperty("data", out JsonElement data)
+                && data.ValueKind == JsonValueKind.String)
+            {
+                string fileName = json.RootElement.TryGetProperty("name", out JsonElement name)
+                    ? name.GetString() ?? "dropped-image"
+                    : "dropped-image";
+                string tempDirectory = Path.Combine(Path.GetTempPath(), "Image Compressor");
+                Directory.CreateDirectory(tempDirectory);
+                string tempFilePath = Path.Combine(tempDirectory, $"{Guid.NewGuid():N}{Path.GetExtension(fileName)}");
+                File.WriteAllBytes(tempFilePath, Convert.FromBase64String(data.GetString() ?? string.Empty));
+                droppedImageService.Publish(tempFilePath);
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException)
+        {
+            // Ignore malformed fallback payloads; the file-object message path is the primary one.
+        }
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
