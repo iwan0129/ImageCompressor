@@ -1,0 +1,79 @@
+# Image Compressor codebase guide
+
+This guide describes the app architecture, compression flow, project layout, and contributor workflow. The feature overview and quick-start commands are in the [README](../README.md).
+
+## Application at a glance
+
+Image Compressor is a Windows desktop app targeting .NET 10. A WPF window hosts the Blazor UI through WebView2. The UI handles image selection, quality configuration, preview display, and save dialogs; the C# compressor class loads images and encodes them as JPEG with GDI+.
+
+The solution contains the `ImageCompressor` desktop app and `ImageCompressor.Tests`. The app uses `Microsoft.AspNetCore.Components.WebView.WindowsForms` to host its Blazor root component inside a WPF `WindowsFormsHost`.
+
+```mermaid
+flowchart LR
+    App["App startup"] --> MainWindow["WPF MainWindow"]
+    MainWindow --> Blazor["BlazorWebView"]
+    Blazor --> Home["Components/Home.razor"]
+    Home --> FilePicker["OpenFileDialog"]
+    Home --> SaveDialog["SaveFileDialog"]
+    Home --> JpegCompressor["Compression/JpegCompressor"]
+    JpegCompressor --> GdiPlus["System.Drawing JPEG codec"]
+    Home --> Preferences["imageCompressorPreferences JS"]
+```
+
+## Repository layout
+
+### `ImageCompressor`
+
+The WPF desktop host, Blazor UI, compression logic, and app assets live here.
+
+| Area | Files | Responsibility |
+|---|---|---|
+| WPF host | `App.xaml`, `App.xaml.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs` | Register WebView services, create the main window, host the Blazor root component, handle native window controls, and manage the tray icon. |
+| Blazor UI | `Components/Home.razor`, `Components/_Imports.razor` | Select and preview an image, bind the quality control, run compression, format file sizes, and request file saves. |
+| Compression | `Compression/JpegCompressor.cs` | Load images with GDI+, encode them as JPEG with the configured quality and LZW compression, and report invalid input. |
+| Web assets | `wwwroot/index.html`, `wwwroot/app.css`, `wwwroot/app.js`, `wwwroot/icon.png` | Provide the WebView host page, responsive dark styling, quality persistence, and in-app icon. |
+| App resources | `Resources/ImageCompressor.ico`, `Resources/ImageCompressor.png` | Provide the executable/window icon and its artwork. |
+| Assembly metadata | `Properties/AssemblyInfo.cs` | Expose internal compression types to the test assembly and configure WPF theme resources. |
+
+### `ImageCompressor.Tests`
+
+The Windows-targeted MSTest project checks JPEG output validity, quality range handling, smaller output at lower quality, and invalid input behavior.
+
+### GitHub workflows
+
+- `.github/workflows/ci.yml` restores, builds, and tests the solution on Windows.
+- `.github/workflows/codeql-analysis.yml` runs CodeQL analysis for C#.
+
+## Startup and WebView2 hosting
+
+`App.OnStartup` registers the Windows Forms Blazor WebView services, creates the service provider, and opens `MainWindow`. The window creates `BlazorWebView`, points it at `wwwroot/index.html`, assigns the shared services, and attaches `Home` as the root component. WebView2 data is stored in the user's local application data directory. Closing the window disposes the WebView.
+
+The WPF window owns the custom title bar and starts in a 1200 × 980 normal window. Resizing and maximize/restore behavior are handled by WPF `WindowChrome`. Minimizing hides the window while keeping the tray icon available; double-clicking the icon or choosing **Open Image Compressor** restores the last non-minimized window state. The app uses a named mutex and activation event to keep one instance per session; a later launch signals the existing instance to restore and activate its window. The tray menu's **Exit** item closes the window and disposes the tray resources.
+
+The quality level is read and written in WebView2 `localStorage`, so the last-used value is restored on later launches.
+
+## Compression flow
+
+1. `Home` opens a file dialog restricted to image formats (JPEG, PNG, BMP, GIF, TIFF) and reads the selected file into memory.
+2. The component builds a downscaled preview so large images display quickly without blocking the UI thread on the full-size decode.
+3. The quality level is set with either a slider or a numeric input; both are bound to the same value and clamped to 1–100.
+4. **Compress JPEG** creates a `JpegCompressor` with the configured quality and passes the image stream. The compressor validates the quality range, finds the JPEG codec, and encodes the image with `Encoder.Quality` and LZW compression.
+5. If the stream cannot be read as an image, the compressor raises an `InvalidOperationException` that the UI shows as a status message.
+6. `Home` displays the compressed preview, the output size, and the estimated reduction versus the source file.
+7. **Save JPEG** runs only when the user chooses it, through the native save dialog with a `.jpg` filter.
+
+The UI bounds are usability limits; the compressor class also validates the quality range so callers outside the UI cannot request invalid encodings.
+
+## Build and tests
+
+Use the solution file for restore, build, and tests:
+
+```powershell
+dotnet restore "ImageCompressor.slnx"
+dotnet build "ImageCompressor.slnx" --configuration Release --no-restore
+dotnet test "ImageCompressor.slnx" --configuration Release --no-restore
+```
+
+Tests live beside the app in `ImageCompressor.Tests`. The app grants that test assembly internal access so compression implementation details remain non-public.
+
+The CI workflow runs these project checks on `windows-latest`; CodeQL runs as a separate workflow.

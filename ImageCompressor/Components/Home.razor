@@ -1,0 +1,290 @@
+@page "/"
+@inject IJSRuntime JS
+@using System.Drawing
+@using System.Drawing.Imaging
+
+<PageTitle>Image Compressor</PageTitle>
+
+<main class="app-shell">
+    <header class="topbar">
+        <img class="brand-mark" src="icon.png" alt="" />
+        <h1>Image Compressor</h1>
+    </header>
+
+    <section class="workspace">
+        <div class="card settings-card">
+            <div class="card-heading">
+                <div>
+                    <p class="eyebrow">COMPRESS AN IMAGE</p>
+                    <h2>Compression settings</h2>
+                </div>
+            </div>
+
+            <label class="field-label" for="quality">Image quality <span>@quality / @JpegCompressor.MaxQuality</span></label>
+            <div class="length-control">
+                <input class="length-slider" type="range" min="@JpegCompressor.MinQuality" max="@JpegCompressor.MaxQuality" step="1"
+                       aria-label="Image quality slider" @bind="quality" @bind:event="oninput" />
+                <input id="quality" class="number-input length-number" type="number" min="@JpegCompressor.MinQuality" max="@JpegCompressor.MaxQuality"
+                       @bind="quality" />
+            </div>
+            <p class="helper-text">Higher quality keeps more detail and produces larger files. The image is saved as JPEG.</p>
+
+            <div class="divider"></div>
+
+            <div class="options-heading">
+                <div>
+                    <h3>Source image</h3>
+                    <p>@(hasImage ? "The image currently loaded for compression." : "Select an image to start compressing.")</p>
+                </div>
+                <button class="text-button" @onclick="SelectImage">Select image</button>
+            </div>
+
+            @if (hasImage)
+            {
+                <div class="source-card">
+                    <span class="option-icon" aria-hidden="true">🖼</span>
+                    <span>
+                        <strong>@imageFileName</strong>
+                        <small>@imageWidth × @imageHeight pixels · @FormatBytes(originalSize)</small>
+                    </span>
+                </div>
+            }
+
+            <p class="privacy-note"><span aria-hidden="true">◈</span> Your images are processed locally and are never sent anywhere.</p>
+        </div>
+
+        <aside class="card result-card">
+            <div class="result-heading">
+                <div>
+                    <p class="eyebrow">IMAGE PREVIEW</p>
+                    <h2>@(isCompressed ? "Compressed result" : "Preview")</h2>
+                </div>
+                @if (isCompressed)
+                {
+                    <span class="result-icon" aria-hidden="true">✓</span>
+                }
+            </div>
+
+            <div class="preview-area">
+                @if (previewDataUri is null)
+                {
+                    <p class="preview-placeholder">Select an image to see its preview here.</p>
+                }
+                else
+                {
+                    <img class="preview-image" src="@previewDataUri" alt="Selected image preview" />
+                }
+            </div>
+
+            <div class="result-meta">
+                @if (isCompressed)
+                {
+                    <span>@FormatBytes(originalSize) → @FormatBytes(compressedSize)</span>
+                    <span class="@(reductionPercent >= 0 ? "strength-indicator" : "growth-indicator")">
+                        <i></i> @(reductionPercent >= 0 ? $"−{reductionPercent:0.#}%" : $"+{-reductionPercent:0.#}%") smaller
+                    </span>
+                }
+                else
+                {
+                    <span>@(hasImage ? FormatBytes(originalSize) : "—")</span>
+                    <span>Quality @quality / @JpegCompressor.MaxQuality</span>
+                }
+            </div>
+
+            <div class="result-actions">
+                <button class="primary-button" disabled="@(hasImage == false)" @onclick="Compress">
+                    <span aria-hidden="true">✦</span> Compress
+                </button>
+                <button class="secondary-button" disabled="@(isCompressed == false)" @onclick="SaveCompressedImage">
+                    <span aria-hidden="true">▢</span> Save JPEG
+                </button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(statusMessage))
+            {
+                <p class="status-message @(statusIsError ? "error" : "")" role="status">@statusMessage</p>
+            }
+        </aside>
+    </section>
+</main>
+
+@code {
+    private int quality = 100;
+    private string? imageFilePath;
+    private string? imageFileName;
+    private int imageWidth;
+    private int imageHeight;
+    private long originalSize;
+    private string? previewDataUri;
+    private byte[]? compressedBytes;
+    private string? statusMessage;
+    private bool statusIsError;
+
+    private bool hasImage => imageFilePath is not null;
+
+    private bool isCompressed => compressedBytes is not null;
+
+    private long compressedSize => compressedBytes?.Length ?? 0;
+
+    private double reductionPercent => originalSize == 0
+        ? 0
+        : (1 - compressedSize / (double)originalSize) * 100;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        int? savedQuality = await JS.InvokeAsync<int?>("imageCompressorPreferences.getQuality");
+        if (savedQuality is int value && value is >= JpegCompressor.MinQuality and <= JpegCompressor.MaxQuality)
+        {
+            quality = value;
+        }
+
+        StateHasChanged();
+    }
+
+    private void SelectImage()
+    {
+        Microsoft.Win32.OpenFileDialog openFileDialog = new()
+        {
+            Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff|All files|*.*"
+        };
+
+        if (openFileDialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        string filePath = openFileDialog.FileName;
+
+        try
+        {
+            using (FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (System.Drawing.Bitmap bitmap = new(stream))
+            {
+                imageWidth = bitmap.Width;
+                imageHeight = bitmap.Height;
+            }
+
+            originalSize = new FileInfo(filePath).Length;
+            imageFilePath = filePath;
+            imageFileName = Path.GetFileName(filePath);
+            previewDataUri = BuildPreviewDataUri(filePath);
+            compressedBytes = null;
+            SetStatus(null, isError: false);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or ArgumentException or OutOfMemoryException)
+        {
+            SetStatus("The selected file is not an image. Please select a file that is an image.", isError: true);
+        }
+    }
+
+    private void Compress()
+    {
+        if (!hasImage)
+        {
+            return;
+        }
+
+        try
+        {
+            using FileStream stream = new(imageFilePath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            JpegCompressor compressor = new() { Quality = quality };
+            compressedBytes = compressor.Compress(stream);
+            SetStatus($"Compressed at quality {quality}.", isError: false);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or InvalidOperationException)
+        {
+            compressedBytes = null;
+            SetStatus(exception is InvalidOperationException invalidOperation && invalidOperation.InnerException is null
+                ? invalidOperation.Message
+                : "The image could not be compressed. Please select another image.", isError: true);
+        }
+
+        _ = JS.InvokeVoidAsync("imageCompressorPreferences.setQuality", quality);
+    }
+
+    private void SaveCompressedImage()
+    {
+        if (compressedBytes is null)
+        {
+            return;
+        }
+
+        Microsoft.Win32.SaveFileDialog saveFileDialog = new()
+        {
+            Filter = "jpg|*.jpg",
+            DefaultExt = "jpg"
+        };
+
+        if (saveFileDialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllBytes(saveFileDialog.FileName, compressedBytes);
+            SetStatus($"Saved the compressed image to {Path.GetFileName(saveFileDialog.FileName)}.", isError: false);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            SetStatus("The compressed image could not be saved to the selected location.", isError: true);
+        }
+    }
+
+    private static string BuildPreviewDataUri(string filePath)
+    {
+        using System.Drawing.Bitmap fullSize = new(filePath);
+        const int maxPreviewDimension = 1200;
+        double scale = Math.Min(1.0, maxPreviewDimension / (double)Math.Max(fullSize.Width, fullSize.Height));
+
+        System.Drawing.Bitmap previewSource = fullSize;
+        System.Drawing.Bitmap? scaled = null;
+
+        if (scale < 1.0)
+        {
+            int width = Math.Max(1, (int)Math.Round(fullSize.Width * scale));
+            int height = Math.Max(1, (int)Math.Round(fullSize.Height * scale));
+            scaled = new System.Drawing.Bitmap(width, height);
+
+            using Graphics graphics = Graphics.FromImage(scaled);
+            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            graphics.DrawImage(fullSize, 0, 0, width, height);
+
+            previewSource = scaled;
+        }
+
+        using MemoryStream stream = new();
+        previewSource.Save(stream, ImageFormat.Jpeg);
+        scaled?.Dispose();
+
+        return $"data:image/jpeg;base64,{Convert.ToBase64String(stream.ToArray())}";
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB"];
+        double size = bytes;
+        int unit = 0;
+
+        while (size >= 1024 && unit < units.Length - 1)
+        {
+            size /= 1024;
+            unit++;
+        }
+
+        return unit == 0
+            ? $"{bytes} {units[unit]}"
+            : $"{size:0.#} {units[unit]}";
+    }
+
+    private void SetStatus(string? message, bool isError)
+    {
+        statusMessage = message;
+        statusIsError = isError;
+    }
+}

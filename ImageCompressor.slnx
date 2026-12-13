@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ImageCompressor/ImageCompressor.csproj" />
+  <Project Path="ImageCompressor.Tests/ImageCompressor.Tests.csproj" />
+</Solution>
