@@ -74,6 +74,13 @@ public partial class MainWindow : Window
             }
         }
 
+        // The WinForms WebView2 control consumes file drops natively by default;
+        // allow them to reach the web content so the drop handlers in app.js run.
+        if (blazorWebView.WebView is not null && !blazorWebView.WebView.IsDisposed)
+        {
+            blazorWebView.WebView.AllowExternalDrop = true;
+        }
+
         if (coreWebView is not null)
         {
             coreWebView.WebMessageReceived += (_, args) => HandleDroppedImageMessage(args, droppedImageService);
