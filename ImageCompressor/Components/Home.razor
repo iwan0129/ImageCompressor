@@ -146,7 +146,12 @@
     private void HandleDroppedImage(string filePath)
     {
         // The drop event is raised on the WebView UI thread; queue it to run outside the WebView callback.
-        System.Windows.Application.Current.Dispatcher.BeginInvoke(() => LoadImageFromPath(filePath, wasSelected: false));
+        // StateHasChanged is required because this is not a Blazor event handler.
+        System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+        {
+            LoadImageFromPath(filePath, wasSelected: false);
+            StateHasChanged();
+        });
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

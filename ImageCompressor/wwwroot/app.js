@@ -30,9 +30,13 @@ function sendDroppedImage(file) {
         return;
     }
 
-    if (typeof webview.postMessageWithAdditionalObjects === "function") {
-        webview.postMessageWithAdditionalObjects("imageDropped", [file]);
-        return;
+    try {
+        if (typeof webview.postMessageWithAdditionalObjects === "function") {
+            webview.postMessageWithAdditionalObjects("imageDropped", [file]);
+            return;
+        }
+    } catch {
+        // Fall through to the base64 payload path below.
     }
 
     const reader = new FileReader();

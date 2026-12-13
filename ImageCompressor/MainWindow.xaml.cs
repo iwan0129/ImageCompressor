@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.WebView.WindowsForms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -74,37 +75,38 @@ public partial class MainWindow : Window
             }
         }
 
-        // The WinForms WebView2 control consumes file drops natively by default;
-        // allow them to reach the web content so the drop handlers in app.js run.
+        if (coreWebView is null)
+        {
+            return;
+        }
+
+        // Explicitly allow external file drops so they reach the web content drop handlers.
         if (blazorWebView.WebView is not null && !blazorWebView.WebView.IsDisposed)
         {
             blazorWebView.WebView.AllowExternalDrop = true;
         }
 
-        if (coreWebView is not null)
-        {
-            coreWebView.WebMessageReceived += (_, args) => HandleDroppedImageMessage(args, droppedImageService);
-        }
+        coreWebView.WebMessageReceived += (_, args) => HandleDroppedImageMessage(args, droppedImageService);
     }
 
     private static void HandleDroppedImageMessage(CoreWebView2WebMessageReceivedEventArgs args, DroppedImageService droppedImageService)
     {
-        if (string.Equals(args.TryGetWebMessageAsString(), "imageDropped", StringComparison.Ordinal))
-        {
-            foreach (object additionalObject in args.AdditionalObjects)
-            {
-                if (additionalObject is CoreWebView2File file && !string.IsNullOrEmpty(file.Path))
-                {
-                    droppedImageService.Publish(file.Path);
-                    return;
-                }
-            }
-
-            return;
-        }
-
         try
         {
+            if (string.Equals(args.TryGetWebMessageAsString(), "imageDropped", StringComparison.Ordinal))
+            {
+                foreach (object additionalObject in args.AdditionalObjects)
+                {
+                    if (additionalObject is CoreWebView2File file && !string.IsNullOrEmpty(file.Path))
+                    {
+                        droppedImageService.Publish(file.Path);
+                        return;
+                    }
+                }
+
+                return;
+            }
+
             using JsonDocument json = JsonDocument.Parse(args.WebMessageAsJson);
             if (json.RootElement.ValueKind == JsonValueKind.Object
                 && json.RootElement.TryGetProperty("type", out JsonElement type)
@@ -123,9 +125,9 @@ public partial class MainWindow : Window
                 droppedImageService.Publish(tempFilePath);
             }
         }
-        catch (Exception exception) when (exception is JsonException or FormatException)
+        catch (Exception exception) when (exception is JsonException or FormatException or InvalidOperationException or COMException or ArgumentException)
         {
-            // Ignore malformed fallback payloads; the file-object message path is the primary one.
+            // Ignore malformed or unrelated web messages; drop delivery is best-effort.
         }
     }
 
