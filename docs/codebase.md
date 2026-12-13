@@ -4,7 +4,7 @@ This guide describes the app architecture, compression flow, project layout, and
 
 ## Application at a glance
 
-Image Compressor is a Windows desktop app targeting .NET 10. A WPF window hosts the Blazor UI through WebView2. The UI handles image selection, quality configuration, preview display, and save dialogs; the C# compressor class loads images and encodes them as JPEG with GDI+.
+Image Compressor is a Windows desktop app targeting .NET 10. A WPF window hosts the Blazor UI through WebView2. The UI handles image selection, drag-and-drop, quality configuration, preview display, and save dialogs; the C# compressor class loads images and encodes them as JPEG with GDI+.
 
 The solution contains the `ImageCompressor` desktop app and `ImageCompressor.Tests`. The app uses `Microsoft.AspNetCore.Components.WebView.WindowsForms` to host its Blazor root component inside a WPF `WindowsFormsHost`.
 
@@ -13,6 +13,8 @@ flowchart LR
     App["App startup"] --> MainWindow["WPF MainWindow"]
     MainWindow --> Blazor["BlazorWebView"]
     Blazor --> Home["Components/Home.razor"]
+    Blazor -- "drop message" --> DropService["Services/DroppedImageService"]
+    DropService --> Home
     Home --> FilePicker["OpenFileDialog"]
     Home --> SaveDialog["SaveFileDialog"]
     Home --> JpegCompressor["Compression/JpegCompressor"]
@@ -28,8 +30,9 @@ The WPF desktop host, Blazor UI, compression logic, and app assets live here.
 
 | Area | Files | Responsibility |
 |---|---|---|
-| WPF host | `App.xaml`, `App.xaml.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs` | Register WebView services, create the main window, host the Blazor root component, handle native window controls, and manage the tray icon. |
-| Blazor UI | `Components/Home.razor`, `Components/_Imports.razor` | Select and preview an image, bind the quality control, run compression, format file sizes, and request file saves. |
+| WPF host | `App.xaml`, `App.xaml.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs` | Register WebView services, create the main window, host the Blazor root component, handle native window controls, manage the tray icon, and hook WebView2 web messages for dropped files. |
+| Blazor UI | `Components/Home.razor`, `Components/_Imports.razor` | Select and preview an image, accept dropped images, bind the quality control, run compression, format file sizes, and request file saves. |
+| Drag and drop | `Services/DroppedImageService.cs` | Publish dropped image file paths from the native message bridge to the Blazor component. |
 | Compression | `Compression/JpegCompressor.cs` | Load images with GDI+, encode them as JPEG with the configured quality and LZW compression, and report invalid input. |
 | Web assets | `wwwroot/index.html`, `wwwroot/app.css`, `wwwroot/app.js`, `wwwroot/icon.png` | Provide the WebView host page, responsive dark styling, quality persistence, and in-app icon. |
 | App resources | `Resources/ImageCompressor.ico`, `Resources/ImageCompressor.png` | Provide the executable/window icon and its artwork. |
@@ -52,9 +55,13 @@ The WPF window owns the custom title bar and starts in a 1200 × 980 normal wind
 
 The quality level is read and written in WebView2 `localStorage`, so the last-used value is restored on later launches.
 
+## Drag and drop
+
+`wwwroot/app.js` listens for file drags on the document, shows a drop overlay via `body.drop-active`, and on drop sends the first image file to the host. The primary path uses `chrome.webview.postMessageWithAdditionalObjects` with the `File` object; `MainWindow.xaml.cs` subscribes to `CoreWebView2.WebMessageReceived`, extracts the `CoreWebView2File` path, and publishes it through `DroppedImageService`. If the runtime cannot deliver file objects, the script falls back to posting base64 bytes, which the host writes to `%TEMP%\Image Compressor` before publishing. `Home` loads the published path the same way as a dialog-selected image.
+
 ## Compression flow
 
-1. `Home` opens a file dialog restricted to image formats (JPEG, PNG, BMP, GIF, TIFF) and reads the selected file into memory.
+1. `Home` opens a file dialog restricted to image formats (JPEG, PNG, BMP, GIF, TIFF) and reads the selected file into memory, or receives a dropped image path from `DroppedImageService`.
 2. The component builds a downscaled preview so large images display quickly without blocking the UI thread on the full-size decode.
 3. The quality level is set with either a slider or a numeric input; both are bound to the same value and clamped to 1–100.
 4. **Compress JPEG** creates a `JpegCompressor` with the configured quality and passes the image stream. The compressor validates the quality range, finds the JPEG codec, and encodes the image with `Encoder.Quality` and LZW compression.

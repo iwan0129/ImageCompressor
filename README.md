@@ -18,6 +18,8 @@
 
 Image Compressor compresses images locally using GDI+. Images are never uploaded or sent by the app; saving is an explicit action.
 
+![product-screenshot]
+
 ---
 
 ## Contents
@@ -49,7 +51,7 @@ The app opens in a 1200 × 980 normal window. Use the title-bar control to maxim
 
 ## Features
 
-- Select an image in JPEG, PNG, BMP, GIF, or TIFF format.
+- Select an image in JPEG, PNG, BMP, GIF, or TIFF format, or drag and drop one directly onto the window.
 - Compress the image to JPEG with a quality level from 1 to 100, adjustable with a slider or an exact numeric input.
 - Preview the compressed result in the app and compare it with the selected source image.
 - See the estimated reduction between the original file and the compressed output.
@@ -60,13 +62,15 @@ The app opens in a 1200 × 980 normal window. Use the title-bar control to maxim
 
 ## Architecture
 
-The WPF application hosts a Blazor WebView2 component. Image loading and JPEG compression run in C# with GDI+; the browser UI handles selection, quality configuration, preview display, and file dialogs.
+The WPF application hosts a Blazor WebView2 component. Image loading and JPEG compression run in C# with GDI+; the browser UI handles selection, quality configuration, preview display, and file dialogs. Dropped images travel from the WebView2 drop handlers through a native message bridge to the Blazor component.
 
 ```mermaid
 flowchart LR
     User --> Window["WPF MainWindow"]
     Window --> WebView["BlazorWebView / WebView2"]
     WebView --> Home["Blazor Home component"]
+    WebView -- "drop message" --> DropService["DroppedImageService"]
+    DropService --> Home
     Home --> FilePicker["WebView file API"]
     Home --> Compressor["JpegCompressor"]
     Compressor --> GdiPlus["GDI+ JPEG encoder"]
@@ -77,7 +81,8 @@ flowchart LR
 
 | Area | Files | Responsibility |
 |---|---|---|
-| WPF host | `ImageCompressor/App.xaml`, `MainWindow.xaml`, and their code-behind files | Register WebView services, host the Blazor component, provide the native window and title bar, and manage the system tray icon. |
+| WPF host | `ImageCompressor/App.xaml`, `MainWindow.xaml`, and their code-behind files | Register WebView services, host the Blazor component, provide the native window and title bar, manage the system tray icon, and bridge WebView2 drop messages. |
+| Drag and drop | `ImageCompressor/Services/DroppedImageService.cs`, `wwwroot/app.js`, `wwwroot/app.css` | Show the drop overlay, forward dropped image files from the WebView to the Blazor component. |
 | Blazor UI | `ImageCompressor/Components/Home.razor` | Select and preview an image, configure the quality level, compress on request, and save the result. |
 | Compression | `ImageCompressor/Compression/JpegCompressor.cs` | Load images with GDI+, encode them as JPEG with the selected quality, and report invalid input. |
 | Web assets | `ImageCompressor/wwwroot/` | Provide the WebView host page, styling, quality persistence, and in-app icon. |
@@ -128,6 +133,7 @@ The Windows CI workflow restores, builds, and tests the solution on pushes to `m
 - All image processing happens locally with GDI+; images are never uploaded.
 - Selected images stay in memory until they are replaced or the app closes; nothing is written to disk until the user chooses **Save JPEG**.
 - Saving occurs only through the explicit save dialog.
+- Dropped images are read from their original file. Only if the WebView2 runtime cannot deliver file objects, a temporary copy is written under `%TEMP%\Image Compressor` to pass the image bytes to the app.
 
 ## Current limitations
 
@@ -137,3 +143,5 @@ The Windows CI workflow restores, builds, and tests the solution on pushes to `m
 ## Codebase guide
 
 For the UI host, compression flow, project layout, and test guidance, see the [codebase guide](docs/codebase.md).
+
+[product-screenshot]: Images/Screenshot.png
