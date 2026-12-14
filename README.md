@@ -64,7 +64,7 @@ The app opens in a 1200 × 980 normal window. Use the title-bar control to maxim
 - Save the compressed image as a `.jpg` file with a save dialog.
 - Remember the last-used quality level between launches.
 - Minimize the window to the system tray; double-click the tray icon or choose **Open Image Compressor** to restore it. Launching the app again brings the existing instance forward instead of opening a duplicate.
-- Use a custom dark title bar, a generated app icon, and a responsive Blazor interface.
+- Uses a custom dark title bar, a generated app icon, and a responsive Blazor interface.
 
 ## Architecture
 
