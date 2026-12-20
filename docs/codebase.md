@@ -69,6 +69,8 @@ The quality level is read and written in WebView2 `localStorage`, so the last-us
 6. `Home` displays the compressed preview, the output size, and the estimated reduction versus the source file.
 7. **Save JPEG** runs only when the user chooses it, through the native save dialog with a `.jpg` filter.
 
+Both file dialogs are opened from `async` handlers that call `Task.Yield` first. Opening a native modal dialog synchronously inside a Blazor event handler makes WebView2 run a message loop reentrantly, which the host aborts with a reentrance breakpoint (`0x80000003` in `EmbeddedBrowserWebView.dll`) after roughly 20–30 seconds.
+
 The UI bounds are usability limits; the compressor class also validates the quality range so callers outside the UI cannot request invalid encodings.
 
 ## Build and tests

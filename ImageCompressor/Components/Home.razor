@@ -39,7 +39,7 @@
                     <h3>Source image</h3>
                     <p>@(hasImage ? "The image currently loaded for compression." : "Select an image or drag one here to start compressing.")</p>
                 </div>
-                <button class="text-button" @onclick="SelectImage">Select image</button>
+                <button class="text-button" @onclick="SelectImageAsync">Select image</button>
             </div>
 
             @if (hasImage)
@@ -98,7 +98,7 @@
                 <button class="primary-button" disabled="@(hasImage == false)" @onclick="Compress">
                     <span aria-hidden="true">✦</span> Compress
                 </button>
-                <button class="secondary-button" disabled="@(isCompressed == false)" @onclick="SaveCompressedImage">
+                <button class="secondary-button" disabled="@(isCompressed == false)" @onclick="SaveCompressedImageAsync">
                     <span aria-hidden="true">▢</span> Save JPEG
                 </button>
             </div>
@@ -170,8 +170,13 @@
         StateHasChanged();
     }
 
-    private void SelectImage()
+    private async Task SelectImageAsync()
     {
+        // WebView2 aborts with a reentrance breakpoint (0x80000003) when a native
+        // modal dialog pumps messages for too long inside a Blazor event handler,
+        // so yield first to let the event dispatch complete before showing the dialog.
+        await Task.Yield();
+
         Microsoft.Win32.OpenFileDialog openFileDialog = new()
         {
             Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff|All files|*.*"
@@ -236,12 +241,16 @@
         _ = JS.InvokeVoidAsync("imageCompressorPreferences.setQuality", quality);
     }
 
-    private void SaveCompressedImage()
+    private async Task SaveCompressedImageAsync()
     {
         if (compressedBytes is null)
         {
             return;
         }
+
+        // See SelectImageAsync: the dialog must not be shown synchronously inside
+        // the Blazor event dispatch, or the WebView2 host crashes after ~20-30 s.
+        await Task.Yield();
 
         Microsoft.Win32.SaveFileDialog saveFileDialog = new()
         {
