@@ -34,7 +34,7 @@ The WPF desktop host, Blazor UI, compression logic, and app assets live here.
 | Blazor UI | `Components/Home.razor`, `Components/_Imports.razor` | Select and preview an image, accept dropped images, bind the quality control, run compression, format file sizes, and request file saves. |
 | Drag and drop | `Services/DroppedImageService.cs` | Publish dropped image file paths from the native message bridge to the Blazor component. |
 | Compression | `Compression/JpegCompressor.cs` | Load images with GDI+, encode them as JPEG with the configured quality and LZW compression, and report invalid input. |
-| Web assets | `wwwroot/index.html`, `wwwroot/app.css`, `wwwroot/app.js`, `wwwroot/icon.png` | Provide the WebView host page, responsive dark styling, quality persistence, and in-app icon. |
+| Web assets | `Scripts/app.ts` (compiled to `wwwroot/app.js`), `wwwroot/index.html`, `wwwroot/app.css`, `wwwroot/icon.png` | Provide the WebView host page, responsive dark styling, quality persistence, and in-app icon. The drag-and-drop script is authored in TypeScript and compiled by the `BuildTypeScript` MSBuild target (`package.json`, `tsconfig.json`). |
 | App resources | `Resources/ImageCompressor.ico`, `Resources/ImageCompressor.png` | Provide the executable/window icon and its artwork. |
 | Assembly metadata | `Properties/AssemblyInfo.cs` | Expose internal compression types to the test assembly and configure WPF theme resources. |
 
@@ -57,7 +57,7 @@ The quality level is read and written in WebView2 `localStorage`, so the last-us
 
 ## Drag and drop
 
-`wwwroot/app.js` listens for file drags on the document, shows a drop overlay via `body.drop-active`, and on drop sends the first image file to the host. The primary path uses `chrome.webview.postMessageWithAdditionalObjects` with the `File` object; `MainWindow.xaml.cs` subscribes to `CoreWebView2.WebMessageReceived`, extracts the `CoreWebView2File` path, and publishes it through `DroppedImageService`. If the runtime cannot deliver file objects, the script falls back to posting base64 bytes, which the host writes to `%TEMP%\Image Compressor` before publishing. `Home` loads the published path the same way as a dialog-selected image.
+`Scripts/app.ts` (compiled to `wwwroot/app.js`) listens for file drags on the document, shows a drop overlay via `body.drop-active`, and on drop sends the first image file to the host. The primary path uses `chrome.webview.postMessageWithAdditionalObjects` with the `File` object; `MainWindow.xaml.cs` subscribes to `CoreWebView2.WebMessageReceived`, extracts the `CoreWebView2File` path, and publishes it through `DroppedImageService`. If the runtime cannot deliver file objects, the script falls back to posting base64 bytes, which the host writes to `%TEMP%\Image Compressor` before publishing. `Home` loads the published path the same way as a dialog-selected image.
 
 ## Compression flow
 
@@ -82,6 +82,8 @@ dotnet restore "ImageCompressor.slnx"
 dotnet build "ImageCompressor.slnx" --configuration Release --no-restore
 dotnet test "ImageCompressor.slnx" --configuration Release --no-restore
 ```
+
+The .NET build also compiles the web script: the `BuildTypeScript` target runs `tsc` (`Scripts/app.ts` → `wwwroot/app.js`) before the app build, installing npm dependencies via `Install-TypeScript.ps1` when `node_modules` is missing. Standalone commands: `npm run build` and `npm run typecheck` in `ImageCompressor`.
 
 Tests live beside the app in `ImageCompressor.Tests`. The app grants that test assembly internal access so compression implementation details remain non-public.
 

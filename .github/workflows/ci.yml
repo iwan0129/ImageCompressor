@@ -16,6 +16,21 @@ jobs:
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: 10.x
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: lts/*
+        cache: npm
+        cache-dependency-path: ImageCompressor/package-lock.json
+    - name: Install TypeScript dependencies
+      run: npm ci
+      working-directory: ImageCompressor
+    - name: Build TypeScript
+      run: npm run build
+      working-directory: ImageCompressor
+    - name: Typecheck TypeScript
+      run: npm run typecheck
+      working-directory: ImageCompressor
     - name: Restore
       run: dotnet restore "ImageCompressor.slnx"
     - name: Build
